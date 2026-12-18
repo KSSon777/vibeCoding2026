@@ -8,4 +8,4 @@ const formatter = new Intl.DateTimeFormat("ko-KR", {
   hour12: false,
 });
 
-export const formatDate = (iso: string) => formatter.format(new Date(iso));
+export const formatDate = (date: Date) => formatter.format(date);

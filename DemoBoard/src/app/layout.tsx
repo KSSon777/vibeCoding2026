@@ -22,11 +22,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="ko"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         <Header />
-        <main className="mx-auto w-full max-w-4xl px-4 py-8">{children}</main>
+        <main className="mx-auto w-full max-w-6xl px-4 pt-2 pb-10">{children}</main>
       </body>
     </html>
   );

@@ -1,12 +1,19 @@
 # DemoBoard
 
 Next.js(App Router) + TypeScript + shadcn/ui 게시판입니다.
-데이터는 Node 내장 SQLite를 사용해 `data/demoboard.db`에 저장됩니다. (Node 24에서 확인)
+데이터는 Neon(PostgreSQL)에 저장합니다. (Node 24에서 확인)
 
 ## 실행
 
+`.env` 파일에 접속 문자열을 넣습니다. 이 파일은 git에 올라가지 않습니다.
+
+```
+DATABASE_URL="postgresql://사용자:비밀번호@호스트/DB이름?sslmode=require"
+```
+
 ```bash
 npm install
+npm run db:init   # 처음 한 번: 테이블 생성
 npm run dev
 ```
 

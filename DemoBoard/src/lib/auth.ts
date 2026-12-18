@@ -4,7 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { promisify } from "node:util";
-import { getDb } from "@/lib/db";
+import { query } from "@/lib/db";
 
 const scryptAsync = promisify(scrypt) as (
   password: string,
@@ -34,13 +34,13 @@ const hashToken = (token: string) =>
 
 export async function createSession(userId: number) {
   const token = randomBytes(32).toString("base64url");
-  const now = Math.floor(Date.now() / 1000);
-  const db = getDb();
 
-  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
-  db.prepare(
-    "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
-  ).run(hashToken(token), userId, now + SESSION_SECONDS);
+  await query("DELETE FROM sessions WHERE expires_at <= now()");
+  await query(
+    `INSERT INTO sessions (token_hash, user_id, expires_at)
+     VALUES ($1, $2, now() + make_interval(secs => $3))`,
+    [hashToken(token), userId, SESSION_SECONDS],
+  );
 
   const isHttps = (await headers()).get("x-forwarded-proto") === "https";
   (await cookies()).set(COOKIE_NAME, token, {
@@ -56,9 +56,7 @@ export async function destroySession() {
   const cookieStore = await cookies();
   const token = cookieStore.get(COOKIE_NAME)?.value;
   if (token) {
-    getDb()
-      .prepare("DELETE FROM sessions WHERE token_hash = ?")
-      .run(hashToken(token));
+    await query("DELETE FROM sessions WHERE token_hash = $1", [hashToken(token)]);
   }
   cookieStore.delete(COOKIE_NAME);
 }
@@ -67,15 +65,14 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
   const token = (await cookies()).get(COOKIE_NAME)?.value;
   if (!token) return null;
 
-  const row = getDb()
-    .prepare(
-      `SELECT users.id, users.username
-         FROM sessions JOIN users ON users.id = sessions.user_id
-        WHERE sessions.token_hash = ? AND sessions.expires_at > ?`,
-    )
-    .get(hashToken(token), Math.floor(Date.now() / 1000));
+  const [user] = await query<User>(
+    `SELECT users.id, users.username
+       FROM sessions JOIN users ON users.id = sessions.user_id
+      WHERE sessions.token_hash = $1 AND sessions.expires_at > now()`,
+    [hashToken(token)],
+  );
 
-  return row ? { id: Number(row.id), username: String(row.username) } : null;
+  return user ?? null;
 });
 
 export async function requireUser() {

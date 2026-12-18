@@ -23,7 +23,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const title = isSignup ? "회원가입" : "로그인";
 
   return (
-    <Card className="mx-auto mt-10 w-full max-w-sm">
+    <Card className="mx-auto mt-10 w-full max-w-sm rounded-3xl py-6">
       <CardHeader>
         <CardTitle className="text-xl">{title}</CardTitle>
         <CardDescription>

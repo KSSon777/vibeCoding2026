@@ -7,7 +7,7 @@ import {
   hashPassword,
   verifyPassword,
 } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { query } from "@/lib/db";
 
 export type AuthState = { error?: string; username?: string };
 
@@ -29,33 +29,36 @@ export async function signup(_: AuthState, formData: FormData): Promise<AuthStat
   }
 
   const passwordHash = await hashPassword(password);
-  const result = getDb()
-    .prepare("INSERT OR IGNORE INTO users (username, password_hash) VALUES (?, ?)")
-    .run(username, passwordHash);
+  const [created] = await query<{ id: number }>(
+    `INSERT INTO users (username, password_hash) VALUES ($1, $2)
+     ON CONFLICT DO NOTHING RETURNING id`,
+    [username, passwordHash],
+  );
 
-  if (result.changes === 0) {
+  if (!created) {
     return { username, error: "이미 사용 중인 아이디입니다." };
   }
 
-  await createSession(Number(result.lastInsertRowid));
+  await createSession(created.id);
   redirect("/");
 }
 
 export async function login(_: AuthState, formData: FormData): Promise<AuthState> {
   const { username, password } = read(formData);
-  const user = getDb()
-    .prepare("SELECT id, password_hash FROM users WHERE username = ?")
-    .get(username);
+  const [user] = await query<{ id: number; password_hash: string }>(
+    "SELECT id, password_hash FROM users WHERE lower(username) = lower($1)",
+    [username],
+  );
 
   if (
     !user ||
     password.length > 100 ||
-    !(await verifyPassword(password, String(user.password_hash)))
+    !(await verifyPassword(password, user.password_hash))
   ) {
     return { username, error: "아이디 또는 비밀번호가 올바르지 않습니다." };
   }
 
-  await createSession(Number(user.id));
+  await createSession(user.id);
   redirect("/");
 }
 

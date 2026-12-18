@@ -12,20 +12,20 @@ import { getPost, increaseViews, listComments } from "@/lib/posts";
 export default async function PostPage({ params }: PageProps<"/posts/[id]">) {
   const user = await requireUser();
   const id = Number((await params).id);
-  const post = Number.isInteger(id) ? getPost(id) : undefined;
+  const post = await getPost(id);
   if (!post) notFound();
 
   // 본인 글은 조회수에 포함하지 않는다.
   let views = post.views;
   if (post.user_id !== user.id) {
-    increaseViews(id);
+    await increaseViews(id);
     views += 1;
   }
-  const comments = listComments(id);
+  const comments = await listComments(id);
 
   return (
-    <div className="grid gap-6">
-      <Card>
+    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-3">
+      <Card className="rounded-3xl py-6">
         <CardHeader>
           <CardTitle className="text-2xl break-words">{post.title}</CardTitle>
           <CardDescription>
@@ -55,7 +55,7 @@ export default async function PostPage({ params }: PageProps<"/posts/[id]">) {
         )}
       </div>
 
-      <section className="grid gap-3">
+      <section className="grid gap-3 rounded-3xl bg-card p-5 ring-1 ring-border">
         <h2 className="font-semibold">댓글 {comments.length}</h2>
         <ul className="divide-y">
           {comments.map((comment) => (

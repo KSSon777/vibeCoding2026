@@ -1,55 +1,32 @@
 import "server-only";
-import { mkdirSync } from "node:fs";
-import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { Pool, type QueryResultRow } from "pg";
 
-const globalForDb = globalThis as unknown as { db?: DatabaseSync };
+const globalForDb = globalThis as unknown as { pool?: Pool };
 
-function createDb() {
-  const dir = path.join(process.cwd(), "data");
-  mkdirSync(dir, { recursive: true });
+function createPool() {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL이 없습니다. .env 파일을 확인하세요.");
 
-  const db = new DatabaseSync(path.join(dir, "demoboard.db"));
-  db.exec(`
-    PRAGMA busy_timeout = 5000;
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
-
-    CREATE TABLE IF NOT EXISTS users (
-      id            INTEGER PRIMARY KEY AUTOINCREMENT,
-      username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      password_hash TEXT NOT NULL,
-      created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      expires_at INTEGER NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS posts (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      title      TEXT NOT NULL,
-      content    TEXT NOT NULL,
-      views      INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      updated_at TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS comments (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      content    TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-  `);
-  return db;
+  const pool = new Pool({
+    // pg는 require를 verify-full로 처리한다. 명시해서 경고를 없앤다.
+    connectionString: url.replace("sslmode=require", "sslmode=verify-full"),
+    enableChannelBinding: true,
+    max: 5,
+  });
+  // 유휴 연결이 서버에서 끊겨도 프로세스가 종료되지 않게 한다.
+  pool.on("error", (error) => console.error("DB 연결 오류:", error.message));
+  return pool;
 }
 
-// 처음 사용할 때 연결하고, 개발 중 핫 리로드에도 연결 하나를 재사용한다.
-export function getDb() {
-  return (globalForDb.db ??= createDb());
+export async function query<T extends QueryResultRow>(
+  text: string,
+  params: unknown[] = [],
+) {
+  const pool = (globalForDb.pool ??= createPool());
+  return (await pool.query<T>(text, params)).rows;
+}
+
+// 주소로 받은 값이 INTEGER 컬럼의 id로 쓸 수 있는지 확인한다.
+export function isId(value: number) {
+  return Number.isInteger(value) && value > 0 && value <= 2147483647;
 }

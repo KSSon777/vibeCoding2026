@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { isId, query } from "@/lib/db";
 
 export type PostState = { error?: string; title?: string; content?: string };
 export type CommentState = { error?: string; content?: string };
@@ -23,12 +23,13 @@ export async function createPost(_: PostState, formData: FormData): Promise<Post
   const post = readPost(formData);
   if (post.error) return post;
 
-  const { lastInsertRowid } = getDb()
-    .prepare("INSERT INTO posts (user_id, title, content) VALUES (?, ?, ?)")
-    .run(user.id, post.title, post.content);
+  const [created] = await query<{ id: number }>(
+    "INSERT INTO posts (user_id, title, content) VALUES ($1, $2, $3) RETURNING id",
+    [user.id, post.title, post.content],
+  );
 
   revalidatePath("/");
-  redirect(`/posts/${lastInsertRowid}`);
+  redirect(`/posts/${created.id}`);
 }
 
 export async function updatePost(
@@ -40,14 +41,12 @@ export async function updatePost(
   const post = readPost(formData);
   if (post.error) return post;
 
-  const { changes } = getDb()
-    .prepare(
-      `UPDATE posts
-          SET title = ?, content = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-        WHERE id = ? AND user_id = ?`,
-    )
-    .run(post.title, post.content, id, user.id);
-  if (changes === 0) return { ...post, error: "수정 권한이 없습니다." };
+  const updated = await query(
+    `UPDATE posts SET title = $1, content = $2, updated_at = now()
+      WHERE id = $3 AND user_id = $4 RETURNING id`,
+    [post.title, post.content, id, user.id],
+  );
+  if (updated.length === 0) return { ...post, error: "수정 권한이 없습니다." };
 
   revalidatePath("/");
   redirect(`/posts/${id}`);
@@ -55,7 +54,7 @@ export async function updatePost(
 
 export async function deletePost(id: number) {
   const user = await requireUser();
-  getDb().prepare("DELETE FROM posts WHERE id = ? AND user_id = ?").run(id, user.id);
+  await query("DELETE FROM posts WHERE id = $1 AND user_id = $2", [id, user.id]);
   revalidatePath("/");
   redirect("/");
 }
@@ -72,15 +71,15 @@ export async function createComment(
     return { content, error: "댓글은 1,000자 이내로 입력하세요." };
   }
 
-  const db = getDb();
-  if (!db.prepare("SELECT 1 FROM posts WHERE id = ?").get(postId)) {
-    return { content, error: "삭제된 게시글입니다." };
-  }
-  db.prepare("INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, ?)").run(
-    postId,
-    user.id,
-    content,
-  );
+  // 게시글이 있을 때만 댓글이 들어간다.
+  const inserted = isId(postId)
+    ? await query(
+        `INSERT INTO comments (post_id, user_id, content)
+         SELECT id, $2, $3 FROM posts WHERE id = $1 RETURNING id`,
+        [postId, user.id, content],
+      )
+    : [];
+  if (inserted.length === 0) return { content, error: "삭제된 게시글입니다." };
 
   revalidatePath(`/posts/${postId}`);
   return {};
@@ -88,8 +87,10 @@ export async function createComment(
 
 export async function deleteComment(postId: number, commentId: number) {
   const user = await requireUser();
-  getDb()
-    .prepare("DELETE FROM comments WHERE id = ? AND post_id = ? AND user_id = ?")
-    .run(commentId, postId, user.id);
+  await query("DELETE FROM comments WHERE id = $1 AND post_id = $2 AND user_id = $3", [
+    commentId,
+    postId,
+    user.id,
+  ]);
   revalidatePath(`/posts/${postId}`);
 }
